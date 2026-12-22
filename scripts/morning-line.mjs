@@ -28,6 +28,16 @@ const WMO = {
   71: '小雪', 73: '雪', 75: '大雪', 77: '霧雪', 80: 'にわか雨', 81: 'にわか雨', 82: '激しいにわか雨',
   85: 'にわか雪', 86: '激しいにわか雪', 95: '雷雨', 96: '雷雨（ひょう）', 99: '激しい雷雨',
 };
+// 3時間ごとの予報に使う絵文字（夜は晴れを月にする）
+function wxEmoji(code, isDay) {
+  if (code <= 1) return isDay ? '☀️' : '🌙';
+  if (code === 2) return isDay ? '⛅' : '☁️';
+  if (code === 3) return '☁️';
+  if (code === 45 || code === 48) return '🌫️';
+  if ([71, 73, 75, 77, 85, 86].includes(code)) return '❄️';
+  if (code >= 95) return '⛈️';
+  return '🌧️';
+}
 const r0 = v => Math.round(v);
 const r1 = v => Math.round(v * 10) / 10;
 
@@ -97,7 +107,7 @@ async function buildText() {
   const [lat, lon] = WARDS[ward];
   const url = 'https://api.open-meteo.com/v1/forecast?' + new URLSearchParams({
     latitude: lat, longitude: lon, timezone: 'Asia/Tokyo', past_days: 1, forecast_days: 1,
-    hourly: 'temperature_2m,precipitation,precipitation_probability',
+    hourly: 'temperature_2m,precipitation,precipitation_probability,weather_code,is_day',
     daily: 'weather_code,temperature_2m_max,temperature_2m_min,uv_index_max,wind_speed_10m_max',
   });
   const { daily: D, hourly: H } = await fetchJSON(url);
@@ -106,7 +116,7 @@ async function buildText() {
   const date = D.time[1];
   const today = { code: D.weather_code[1], max: D.temperature_2m_max[1], min: D.temperature_2m_min[1], uv: D.uv_index_max[1], wind: D.wind_speed_10m_max[1] };
   const yestMax = D.temperature_2m_max[0];
-  const hours = H.time.map((t, i) => ({ t, hour: +t.slice(11, 13), temp: H.temperature_2m[i], precip: H.precipitation[i], prob: H.precipitation_probability[i] }))
+  const hours = H.time.map((t, i) => ({ t, hour: +t.slice(11, 13), temp: H.temperature_2m[i], precip: H.precipitation[i], prob: H.precipitation_probability[i], code: H.weather_code[i], isDay: !!H.is_day[i] }))
     .filter(h => h.t.startsWith(date));
 
   // 服装・寒暖差は 9〜22 時の気温で判定（早朝の最低気温は使わない）
@@ -130,6 +140,10 @@ async function buildText() {
     `${fe} ${ft}：${fd}`,
     `💧 ${u.detail}`,
     ...notes,
+    '',
+    '🕘 3時間ごとの予報',
+    ...hours.filter(h => h.hour >= 9 && h.hour % 3 === 0).map(h =>
+      `${String(h.hour).padStart(2, ' ')}時 ${wxEmoji(h.code, h.isDay)} ${WMO[h.code] ?? ''} ${r0(h.temp)}℃ 💧${h.prob ?? 0}%`),
     '',
     `詳しくは ${SITE}?ward=${encodeURIComponent(ward)}`,
   ];
